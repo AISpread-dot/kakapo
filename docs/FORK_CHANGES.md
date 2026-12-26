@@ -4,6 +4,9 @@ This document tracks every intentional divergence between this fork ([`AISpread-
 
 - **Upstream repository:** `https://github.com/xiaozealer/kakapo.git`
 - **Last synced upstream commit:** `2ac90de` (*Unify local chat engine selection and sampling across MLX and PyTorch (#15)*)
+- **Branch strategy:**
+  - `main` — clean, unmodified mirror of `xiaozealer/kakapo:main`
+  - `children-books` — long-lived fork branch holding all custom PRs and this log
 - **Fork goal:** Children's audiobook storytelling (clean EPUB/PDF ingestion, expressive dialogue splitting, English QC, and RTX 5070 Ti / 32 GB RAM workflows)
 
 ---
@@ -14,10 +17,15 @@ This document tracks every intentional divergence between this fork ([`AISpread-
 # One-time setup
 git remote add upstream https://github.com/xiaozealer/kakapo.git
 
-# Sync main with upstream
+# 1. Fast-forward main to match upstream cleanly
 git fetch upstream
 git checkout main
-git merge upstream/main   # or: git rebase upstream/main
+git merge --ff-only upstream/main
+git push origin main
+
+# 2. Bring upstream changes into children-books
+git checkout children-books
+git merge main   # or: git rebase main
 ```
 
 After merging/rebasing, run the fork's regression checks:
@@ -50,9 +58,9 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 
 ### PR #1 — Fix EPUB boilerplate/guide handling and English dialogue splitting for children's books
 
-- **Branch:** `fix/children-book-parsing`
+- **Branch:** `fix/children-book-parsing` → `children-books`
 - **Commit:** `777ffd2`
-- **Status:** Open (pending review/merge)
+- **Status:** Merged into `children-books`
 - **Verified on:** *The Tale of Peter Rabbit*, *The Velveteen Rabbit*, *Winnie-the-Pooh*, and *Alice's Adventures in Wonderland*
 
 #### `src/kakapo/ebook.py`
