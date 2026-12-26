@@ -51,6 +51,9 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 | FC-006 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Medium | Extracts spoken dialogue inside parentheses while leaving notes as narration |
 | FC-007 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Medium | Splits oversized spaced-language sentences (`> MAX_LINE[True]`) at clause boundaries |
 | FC-008 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Low | Trims stray leading `,;: ` from narration segments after quote splits |
+| FC-009 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/services/steps.py`, `.env.example` | General | Low | Reads `KAKAPO_STEP_<STEP>` env overrides before `studio/custom/settings.json` |
+| FC-010 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/speech_models.py` | General | Low–Medium | Adds `line_language`, `word_error_rate`, `extra_words_heard`, `check_line`, `Scorer.supports`, and `lang` arg on `Scorer.transcribe` |
+| FC-011 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/studio/book_workflow.py` | General | Low | Delegates `BookWorkflow.check` to `speech_models.check_line` instead of skipping non-Han text |
 
 ---
 
@@ -111,11 +114,42 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 
 ---
 
+### PR #2 — Generic config-driven multilingual line QC
+
+- **Branch:** `feat/generic-line-qc` → `children-books`
+- **Status:** Open (pending review/merge)
+
+#### `src/kakapo/services/steps.py` & `.env.example`
+
+- **FC-009 — `KAKAPO_STEP_<STEP>` env override** *(General)*
+  - **What changed:** Added `step_env_name(step)` and updated `chosen(step)` to read `KAKAPO_STEP_<STEP>` (e.g. `KAKAPO_STEP_JUDGE`) before falling back to `studio/custom/settings.json` `"steps"`. Documented `KAKAPO_STEP_JUDGE` in `.env.example`.
+  - **Why:** Allows choosing any `transcribe/1` listener plugin via config/env before starting the app, with no hardcoded model lock-in.
+  - **Conflict resolution:** Keep the env check at the top of `chosen(step)`.
+
+#### `src/kakapo/speech_models.py`
+
+- **FC-010 — Language-aware `Scorer` & pure `check_line()`** *(General)*
+  - **What changed:** Added `line_language()`, `_words()`, `word_error_rate()`, `extra_words_heard()`, `check_line()`, `Scorer.supports(lang)`, and optional `lang="zh"` on `Scorer.transcribe(path, lang="zh")` (preserves spaces for non-`"zh"` languages, omits `"lang"` when empty/`"auto"`).
+  - **Why:** Reuses whichever `judge` plugin is configured for any language it declares in `transcribe/1`, scoring Chinese by sound and spaced languages by WER.
+  - **Conflict resolution:** Keep `lang="zh"` default on `Scorer.transcribe()` so existing callers/tests stay compatible.
+
+#### `src/kakapo/studio/book_workflow.py`
+
+- **FC-011 — Delegate `BookWorkflow.check()` to `check_line()`** *(General)*
+  - **What changed:** Replaced the hardcoded Mandarin-only guard with `speech_models.check_line()` and removed the unused `re` import.
+  - **Why:** Stops silently skipping English (and other supported languages) when a multilingual or English `judge` plugin is configured.
+  - **Conflict resolution:** Re-apply the `check_line()` call inside `BookWorkflow.check()`.
+
+#### Tests Added
+
+- `tests/test_generic_line_qc.py` (`StepEnvOverrideTest`, `GenericLineMetricsTest`, `ScorerLanguageSupportTest`, `CheckLineTest`)
+
+---
+
 ## Planned / Not Yet Implemented
 
 Track future children's-book/education items here as they are built:
 
-- Non-Mandarin (English) line QC in `BookWorkflow.check` (currently skips non-Han text).
 - Storybook / bedtime pacing presets and English creature/character casting prompts in `casting/cast.py`.
 - PDF OCR, multi-column layout, and PDF bookmark/TOC extraction in `ebook.py`.
 - Single-file `.m4b` export with chapter markers & read-along HTML/SRT/VTT output.

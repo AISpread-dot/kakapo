@@ -165,8 +165,16 @@ def _saved(workspace=None) -> dict:
     return {k: v for k, v in got.items() if isinstance(v, str) and v} if isinstance(got, dict) else {}
 
 
+def step_env_name(step) -> str:
+    """Environment variable that overrides a step's plugin before startup (e.g. KAKAPO_STEP_JUDGE)."""
+    return f"KAKAPO_STEP_{step.upper()}"
+
+
 def chosen(step):
-    """The plugin id the workspace's setting names for a step, or None (the default)."""
+    """The plugin id named for a step: KAKAPO_STEP_<STEP> env var, else studio/custom/settings.json, else None (default)."""
+    env = os.environ.get(step_env_name(step), "").strip()
+    if env:
+        return env
     return _saved().get(step)
 
 

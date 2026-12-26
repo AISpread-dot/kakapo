@@ -1,6 +1,5 @@
 """Connect the book runner to Studio services without HTTP request or response objects."""
 import os
-import re
 import threading
 
 from kakapo import books, director, script
@@ -194,20 +193,16 @@ class BookWorkflow:
     def check(self, path, text):
         if self.checker is None:
             return None
-        from kakapo.speech_models import extra_heard, han, sound_error_rate
-        from kakapo.tts import lexicon
+        from kakapo.speech_models import check_line
 
-        if len(han(text)) < 0.5 * len(re.sub(r"[\W_]", "", text)):  # the recogniser is Mandarin: other languages are not checked
-            return None
         with self.checker_lock:
             # A queued check can have passed the fast path while the app was closing.
             checker = self.checker
             if checker is None:
                 return None
-            heard = checker.transcribe(os.path.join(self.engine.root, path))
-        said = lexicon.spoken(text, getattr(self.engine, "lexicon_path", None))
-        # by sound: homophones and numbers in digits are not errors. extra: syllables in a row that the text does not have
-        check = {"cer": round(sound_error_rate(said, heard), 3), "heard": heard, "extra": extra_heard(said, heard)}
+            check = check_line(checker, os.path.join(self.engine.root, path), text, getattr(self.engine, "lexicon_path", None))
+        if check is None:
+            return None
         self.takes.heard(path, check)
         return check
 

@@ -195,6 +195,56 @@ def extra_heard(ref, hyp):
     return max([(j2 - j1) - (i2 - i1) for tag, i1, i2, j1, j2 in ops if tag in ("insert", "replace") and len(set(b[j1:j2])) > 2] + [0])
 
 
+def line_language(text) -> str:
+    """Best-effort language hint for line checking: 'zh' (Han-majority), 'en' (Latin-majority), or '' (auto-detect)."""
+    letters = re.sub(r"[\W_\d]", "", text or "")
+    if not letters:
+        return ""
+    if len(han(letters)) >= 0.5 * len(letters):
+        return "zh"
+    if len(re.findall(r"[A-Za-z]", letters)) >= 0.5 * len(letters):
+        return "en"
+    return ""
+
+
+def _words(text) -> list:
+    return re.findall(r"[a-z0-9']+", (text or "").lower().replace("’", "'"))
+
+
+def word_error_rate(ref, hyp) -> float:
+    """Word error rate between two spaced-language texts (lowercased, punctuation ignored, curly apostrophes normalized)."""
+    return edit_rate(_words(ref), _words(hyp))
+
+
+def extra_words_heard(ref, hyp) -> int:
+    """Longest run of extra words heard (hyp) that the reference text (ref) does not have."""
+    a, b = _words(ref), _words(hyp)
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    return max([(j2 - j1) - (i2 - i1) for tag, i1, i2, j1, j2 in ops if tag in ("insert", "replace") and len(set(b[j1:j2])) > 2] + [0])
+
+
+def check_line(checker, path, text, lexicon_path=None):
+    """Verify a generated line with the configured `checker`, picking character/sound or word error rate by language.
+    Returns None when the line has no letters or the checker does not support the line's language."""
+    if not re.sub(r"[\W_\d]", "", text or ""):
+        return None
+    from kakapo.tts import lexicon
+
+    lang = line_language(text)
+    supports = getattr(checker, "supports", None)
+    if callable(supports):
+        if not supports(lang):
+            return None
+    elif lang != "zh":
+        return None
+    heard = checker.transcribe(path) if lang == "zh" else checker.transcribe(path, lang=lang)
+    said = lexicon.spoken(text, lexicon_path)
+    if lang == "zh":
+        # by sound: homophones and numbers in digits are not errors. extra: syllables in a row that the text does not have
+        return {"cer": round(sound_error_rate(said, heard), 3), "heard": heard, "extra": extra_heard(said, heard)}
+    return {"cer": round(word_error_rate(said, heard), 3), "heard": heard, "extra": extra_words_heard(said, heard), "unit": "words"}
+
+
 class Scorer:
     """UTMOS22-strong predicted MOS (1-5), what Paraformer-zh hears (and the character error rate against a text),
     CAM++ speaker embedding, MERaLiON-SER's moods: each made by its step's plugin worker ("quality", "judge",
@@ -246,16 +296,36 @@ class Scorer:
         v = np.asarray(r["vector"], dtype=np.float32)
         return v if r.get("normalised") else v / (np.linalg.norm(v) + 1e-9)
 
-    def transcribe(self, path):
-        """What Paraformer hears in a recording (the "judge" step's worker), without spaces: the line check compares
-        characters and sounds, and the worker's text is the model's own (a space kept between English words)."""
+    def supports(self, lang: str) -> bool:
+        """Whether the configured judge plugin can check speech in `lang` (empty lang: any multilingual plugin)."""
+        if not self._asr_allowed:
+            return False
+        from kakapo.services import steps
+
+        p = steps.plugin("judge")
+        if p is None:
+            return False
+        op = p.manifest.op("transcribe/1")
+        langs = getattr(op, "languages", None) if op is not None else None
+        if not langs:
+            return True
+        if not lang:
+            return len(langs) > 1
+        base = lang.split("-")[0].lower()
+        return base in {str(x).split("-")[0].lower() for x in langs}
+
+    def transcribe(self, path, lang="zh"):
+        """What the "judge" step's plugin worker hears in a recording. Spaces are stripped for Chinese ('zh') to keep
+        character/sound comparisons compatible, and preserved for spaced languages such as English."""
         if not self._asr_allowed:
             raise RuntimeError("this Scorer was created without speech recognition (asr=False)")
-        item = {"key": "1", "audio": os.path.abspath(path), "lang": "zh", "times": False}
+        item = {"key": "1", "audio": os.path.abspath(path), "times": False}
+        if lang and lang != "auto":
+            item["lang"] = lang
         r = run_step("judge", [item], worker_pool=self._judge_pool)[0]
         if not r.get("ok") or not isinstance(r.get("text"), str):
             raise RuntimeError(f"{os.path.basename(path)} could not be heard: {failure(r)}")
-        return r["text"].replace(" ", "")
+        return r["text"].replace(" ", "") if lang == "zh" else r["text"].strip()
 
     def cer(self, path, text):
         return char_error_rate(text, self.transcribe(path))
