@@ -1,0 +1,140 @@
+# Fork Changes Log (`AISpread-dot/kakapo`)
+
+This document tracks every intentional divergence between this fork ([`AISpread-dot/kakapo`](https://github.com/AISpread-dot/kakapo)) and upstream ([`xiaozealer/kakapo`](https://github.com/xiaozealer/kakapo)) so upstream updates can be merged or rebased cleanly with minimal guesswork.
+
+- **Upstream repository:** `https://github.com/xiaozealer/kakapo.git`
+- **Last synced upstream commit:** `2ac90de` (*Unify local chat engine selection and sampling across MLX and PyTorch (#15)*)
+- **Branch strategy:**
+  - `main` — clean, unmodified mirror of `xiaozealer/kakapo:main`
+  - `children-books` — long-lived fork branch holding all custom PRs and this log
+- **Fork goal:** Children's audiobook storytelling (clean EPUB/PDF ingestion, expressive dialogue splitting, English QC, and RTX 5070 Ti / 32 GB RAM workflows)
+
+---
+
+## How to Sync With Upstream
+
+```bash
+# One-time setup
+git remote add upstream https://github.com/xiaozealer/kakapo.git
+
+# 1. Fast-forward main to match upstream cleanly
+git fetch upstream
+git checkout main
+git merge --ff-only upstream/main
+git push origin main
+
+# 2. Bring upstream changes into children-books
+git checkout children-books
+git merge main   # or: git rebase main
+```
+
+After merging/rebasing, run the fork's regression checks:
+
+```bash
+PYTHONPATH=src:. python3 -m unittest tests/test_ebook.py tests/test_script_cast.py -v
+ruff check src/kakapo/ebook.py src/kakapo/script.py tests/test_ebook.py tests/test_script_cast.py
+```
+
+If upstream fixes any item listed below, **prefer upstream's implementation**, remove our duplicate block, and update its status here to `Superseded by upstream (<commit>)`.
+
+---
+
+## Summary Matrix
+
+| ID | PR / Commit | File(s) | Scope | Conflict Risk | Drop When Upstream… |
+| --- | --- | --- | --- | --- | --- |
+| FC-001 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/ebook.py` | Gutenberg-specific | Low | Skips `pg-boilerplate` / `pg-header` / `pg-footer` and Gutenberg license titles |
+| FC-002 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/ebook.py` | General / Gutenberg / Calibre | Low | Skips inline drawing-description boxes (`figcenter`, `figleft`, `figright`) |
+| FC-003 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/ebook.py` | General | Low–Medium | Keeps `#fragment` scoped in EPUB `<guide>` and avoids hijacking chapters on skipped TOC anchors |
+| FC-004 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/ebook.py` | General | Low | Matches `NOT_READ_TITLE` against prefixed leaf titles (`"Prefix · Contents"`) |
+| FC-005 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Medium | Supports single-quoted dialogue fallback (e.g., British `'...'`) without breaking apostrophes |
+| FC-006 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Medium | Extracts spoken dialogue inside parentheses while leaving notes as narration |
+| FC-007 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Medium | Splits oversized spaced-language sentences (`> MAX_LINE[True]`) at clause boundaries |
+| FC-008 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Low | Trims stray leading `,;: ` from narration segments after quote splits |
+
+---
+
+## Detailed Changes
+
+### PR #1 — Fix EPUB boilerplate/guide handling and English dialogue splitting for children's books
+
+- **Branch:** `fix/children-book-parsing` → `children-books`
+- **Commit:** `777ffd2`
+- **Status:** Merged into `children-books`
+- **Verified on:** *The Tale of Peter Rabbit*, *The Velveteen Rabbit*, *Winnie-the-Pooh*, and *Alice's Adventures in Wonderland*
+
+#### `src/kakapo/ebook.py`
+
+1. **FC-001 — Gutenberg boilerplate & license filtering** *(Gutenberg-specific)*
+   - `NOT_READ_TITLE`: appended `|(?:the\s+full\s+)?project\s+gutenberg.*licen[cs]e` so license chapters are classified as non-body even without wrapper classes.
+   - `NOT_TEXT_CLASSES`: added `"pg-boilerplate"`, `"pgheader"`, `"pg-header"`, `"pgfooter"`, `"pg-footer"`.
+   - **Conflict resolution:** Keep upstream's existing entries and re-add these tokens only if still desired.
+2. **FC-002 — Inline figure container filtering** *(General / Gutenberg / Calibre)*
+   - `NOT_TEXT_CLASSES`: added `"figcenter"`, `"figleft"`, `"figright"` to avoid reading inline visual alt-text descriptions aloud (e.g., 113 drawing descriptions in *Winnie-the-Pooh*).
+   - **Caveat:** If a non-Gutenberg illustrated EPUB puts desired captions or text inside `<div class="figcenter">`, remove these classes or narrow skipping to image-caption spans.
+   - **Conflict resolution:** Merge sets manually with upstream's `NOT_TEXT_CLASSES`.
+3. **FC-003 — Fragment-scoped `<guide>` & skipped TOC anchor guard** *(General)*
+   - `read_epub()`: only stores document-level `<guide>` entries (no `#fragment`) in `guide`, while preserving `guide_cover` for cover fallback. Fixes EPUBs sharing an XHTML file between TOC and Chapter I (e.g., *Winnie-the-Pooh* Ch. I was previously marked `front` and skipped).
+   - `read_epub()`: when a TOC entry specifies a `#fragment` that is missing (e.g., lived inside a skipped boilerplate block) and the file has other anchors, skip that TOC entry instead of falling back to document start `at.get((h, None))`.
+   - **Conflict resolution:** If upstream refactors `guide` or `entries` resolution, verify a file containing `<reference type="toc" href="book.xhtml#toc"/>` followed by `<h2 id="c1">Chapter I</h2>` still marks `Chapter I` as `body`.
+4. **FC-004 — Leaf-title matching in `_chapter()`** *(General)*
+   - `_chapter()`: checks `NOT_READ_TITLE.match(title) or NOT_READ_TITLE.match(leaf)` where `leaf = title.rsplit(" · ", 1)[-1]`. Fixes prefixed front-matter titles like `"THE MILLENNIUM FULCRUM EDITION 3.0 · Contents"`.
+   - **Conflict resolution:** Keep the `leaf` check if upstream still matches only the full `title`.
+
+#### `src/kakapo/script.py`
+
+5. **FC-005 — Single-quoted dialogue fallback** *(General)*
+   - Added module-level `DOUBLE_QUOTE_RE` and `SINGLE_QUOTE_RE`.
+   - In `segments()`: runs `SINGLE_QUOTE_RE` only when `en` is `True` and no double-quoted dialogue matches were found, so apostrophes (`don't`, `McGregor's`, `boys'`) and nested single quotes inside double quotes are not mis-split.
+   - **Conflict resolution:** Keep `DOUBLE_QUOTE_RE` / `SINGLE_QUOTE_RE` as helpers; if upstream adds richer quote detection, prefer upstream's and run `test_british_single_quoted_dialogue_respects_apostrophes` + `test_double_quotes_do_not_split_nested_single_quotes`.
+6. **FC-006 — Parenthetical dialogue detection** *(General)*
+   - Added `_has_dialogue(span)` (true if span has 2+ quoted segments or a quote ending in `.!?。！？…`).
+   - Updated `asides` filter in `segments()` so parenthetical speech (e.g., `("What does 'under the name' mean?" asked Christopher Robin.)`) is extracted while brief notes remain narration.
+   - **Conflict resolution:** Preserve the `and not _has_dialogue(...)` guard on `asides`.
+7. **FC-007 — Long English sentence splitting** *(General)*
+   - Added `_split_long(piece, limit)` splitting lines longer than `MAX_LINE[True]` (220 chars) at `; `, `: `, `—`/`--`, `, `, or whitespace (avoiding tiny leading fragments `< max(40, limit // 3)`).
+   - **Conflict resolution:** Re-apply `_split_long(raw_piece, MAX_LINE[True])` inside the `en` branch of `segments()` if upstream updates that loop.
+8. **FC-008 — Stray leading punctuation cleanup** *(General)*
+   - Trims leading `,;: ` from English narration chunks after quote splits and ignores chunks containing only `，,、;: `.
+   - **Conflict resolution:** Check `test_long_english_sentences_split_and_trim_leading_punctuation`.
+
+#### Tests Added
+
+- `tests/test_ebook.py`
+  - `test_guide_fragment_does_not_mark_shared_chapter_front_matter` (covers FC-001, FC-002, FC-003, FC-004)
+  - `test_gutenberg_license_title_marked_non_body` (covers FC-001)
+- `tests/test_script_cast.py`
+  - `SegmentParsingTest.test_british_single_quoted_dialogue_respects_apostrophes` (FC-005)
+  - `SegmentParsingTest.test_double_quotes_do_not_split_nested_single_quotes` (FC-005)
+  - `SegmentParsingTest.test_parenthetical_dialogue_is_extracted_but_notes_stay_narration` (FC-006)
+  - `SegmentParsingTest.test_long_english_sentences_split_and_trim_leading_punctuation` (FC-007, FC-008)
+
+---
+
+## Planned / Not Yet Implemented
+
+Track future children's-book/education items here as they are built:
+
+- Non-Mandarin (English) line QC in `BookWorkflow.check` (currently skips non-Han text).
+- Storybook / bedtime pacing presets and English creature/character casting prompts in `casting/cast.py`.
+- PDF OCR, multi-column layout, and PDF bookmark/TOC extraction in `ebook.py`.
+- Single-file `.m4b` export with chapter markers & read-along HTML/SRT/VTT output.
+- Emphasis (`<i>`/`<em>`) and poem/song stanza preservation for expressive narration / `acestep.ace-step-1.5`.
+- Other dialogue punctuation styles (e.g., em-dash dialogue `— Hello!`).
+
+---
+
+## Template for Future Entries
+
+```markdown
+### PR #X — <Short Title>
+- **Branch:** `<branch>`
+- **Commit:** `<sha>`
+- **Status:** Open | Merged | Superseded by upstream (`<sha>`)
+
+#### `<path/to/file>`
+- **FC-XXX — <Short Name>** *(<General | Domain-specific>)*
+  - **What changed:** ...
+  - **Why:** ...
+  - **Conflict resolution:** ...
+```

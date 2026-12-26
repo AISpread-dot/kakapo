@@ -239,6 +239,38 @@ class EbookTest(unittest.TestCase):
         for enc in ("utf-8-sig", "utf-16", "big5", "gb18030"):
             self.assertEqual(ebook.decode("第一章 開始。說話".encode(enc)), "第一章 開始。說話", enc)
 
+    def test_guide_fragment_does_not_mark_shared_chapter_front_matter(self):
+        files = {
+            "book.xhtml": (
+                '<div class="pg-boilerplate pgheader header"><p>Header boilerplate.</p></div>'
+                '<h2 id="ed">Special Edition</h2>'
+                '<h2 id="toc">Contents</h2><p>Chapter I</p>'
+                '<h2 id="c1">Chapter I</h2>'
+                '<div class="figcenter"><span id="img1">A drawing of a bear on the stairs.</span></div>'
+                '<p>Here is Edward Bear, coming downstairs now.</p>'
+                '<div class="pg-boilerplate pgheader footer"><h2 id="pg-footer-heading">License</h2><p>Legal text.</p></div>',
+                "",
+            ),
+        }
+        pt = lambda label, src: f'<navPoint><navLabel><text>{label}</text></navLabel><content src="{src}"/></navPoint>'
+        ncx = (pt("Special Edition", "book.xhtml#ed") + pt("Contents", "book.xhtml#toc")
+               + pt("Chapter I", "book.xhtml#c1") + pt("THE FULL PROJECT GUTENBERG™ LICENSE", "book.xhtml#pg-footer-heading"))
+        guide = '<guide><reference type="toc" href="book.xhtml#toc"/></guide>'
+        b = read_book(make_epub(self.path("pooh.epub"), files, ncx=ncx, guide=guide, cover=False))
+        self.assertEqual([(c["title"], c["kind"]) for c in b["chapters"]],
+                         [("Special Edition · Contents", "front"), ("Chapter I", "body")])
+        self.assertEqual(b["chapters"][1]["text"], "Here is Edward Bear, coming downstairs now.")
+
+    def test_gutenberg_license_title_marked_non_body(self):
+        files = {
+            "a.xhtml": ("<p>Once upon a time.</p>", ""),
+            "lic.xhtml": ("<p>Legal text.</p>", ""),
+        }
+        nav = '<li><a href="a.xhtml">Story</a></li><li><a href="lic.xhtml">THE FULL PROJECT GUTENBERG LICENSE</a></li>'
+        b = read_book(make_epub(self.path("lic.epub"), files, nav=nav, cover=False))
+        self.assertEqual([(c["title"], c["kind"]) for c in b["chapters"]],
+                         [("Story", "body"), ("THE FULL PROJECT GUTENBERG LICENSE", "front")])
+
 
 if __name__ == "__main__":
     unittest.main()

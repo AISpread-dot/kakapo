@@ -55,7 +55,7 @@ NOT_READ = {  # epub:type / guide types of documents that are not read aloud by 
 NOT_READ_TITLE = re.compile(r"^\s*(?:版权(?:信息|页|声明)?|版權(?:信息|頁)?|目录|目錄|封面|扉页|扉頁|书名页|献词|獻詞|出版说明|图书在版编目.*|内容简介|作者简介|注释|注解|尾注|脚注|附注|参考文献|"
                             r"关于|關於|关于本书|關於本書|致谢|致謝|鸣谢|鳴謝|版本说明|"
                             r"copyright|contents|table of contents|cover|title page|dedication|about the author|about this (?:digital )?edition|about|credits|"
-                            r"acknowledge?ments|also by .*|index|notes)\s*$", re.IGNORECASE)
+                            r"acknowledge?ments|also by .*|index|notes|(?:the\s+full\s+)?project\s+gutenberg.*licen[cs]e)\s*$", re.IGNORECASE)
 NOTE_TYPES = {"footnote", "endnote", "rearnote", "note", "footnotes", "endnotes", "rearnotes", "noteref"}
 BLOCK = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "blockquote", "section", "article", "dt", "dd", "pre", "figcaption",
          "aside", "header", "footer", "table", "ul", "ol", "dl", "body", "center", "hr"}
@@ -179,8 +179,11 @@ REF_CLASSES = {"footnote", "endnote", "noteref", "footnote-ref", "footnote-refer
                "sdfootnoteanc", "sdendnoteanc", "reference"}
 BODY_CLASSES = {"footnote", "footnotes", "endnote", "endnotes", "footnote-list", "footnote-back", "footnote-backref", "notes-header",
                 "_idfootnotes", "_idfootnote", "_idendnotes", "_idendnote", "references", "reflist", "mw-references-wrap"}
-# not part of the reading text: print and export exclusions (MediaWiki, CMSs), edit links; tooltips and licence boxes too
-NOT_TEXT_CLASSES = {"noprint", "noexport", "ws-noexport", "mw-editsection", "hidden", "screen-only"}
+# not part of the reading text: print and export exclusions (MediaWiki, CMSs), edit links; tooltips and licence boxes too;
+# Gutenberg boilerplate headers/footers and inline drawing caption boxes (figcenter/figleft/figright)
+NOT_TEXT_CLASSES = {"noprint", "noexport", "ws-noexport", "mw-editsection", "hidden", "screen-only",
+                    "pg-boilerplate", "pgheader", "pg-header", "pgfooter", "pg-footer",
+                    "figcenter", "figleft", "figright"}
 MARKER = re.compile(r"^[\[(（〔［]?\s*(?:\d{1,4}|[a-z]{1,2}|[ivxlc]{1,6}|[*†‡§¶#]{1,3}|注\s*\d{0,3}|[\u2460-\u2487\u2776-\u277f])\s*[\])）〕］]?\.?$",
                     re.IGNORECASE)
 NOTE_HREF = re.compile(r"#[^#]*(?:note|fn|ftn|edn|zhu)", re.IGNORECASE)
@@ -462,8 +465,15 @@ def read_epub(path):
     spine = [items[r.get("idref")]["href"] for r in opf.findall(".//opf:spine/opf:itemref", NS)
              if r.get("idref") in items and "html" in items[r.get("idref")]["type"]]
     guide = {}
+    guide_cover = None
     for r in opf.findall(".//opf:guide/opf:reference", NS):
-        guide[href(r.get("href"))] = (r.get("type") or "").lower()
+        raw_href = r.get("href") or ""
+        target = href(raw_href)
+        gtype = (r.get("type") or "").lower()
+        if gtype == "cover" and guide_cover is None:
+            guide_cover = target
+        if "#" not in raw_href:  # a fragment anchor (e.g. TOC inside Chapter 1's file) must not mark the whole document front matter
+            guide[target] = gtype
     # the cover: EPUB3 cover-image, the EPUB2 <meta name="cover">, a guide cover page's first image, an image named cover
     cover = None
     cid = next((i for i, it in items.items() if "cover-image" in it["props"]), None)
@@ -502,7 +512,7 @@ def read_epub(path):
     elif cid is not None:  # the cover entry names a page (a title page): its picture, if it has one
         cover = page_image(items[cid]["href"])
     if cover is None:
-        page = next((h for h, t in guide.items() if t == "cover"), None)
+        page = guide_cover or next((h for h, t in guide.items() if t == "cover"), None)
         cover = page_image(page) if page else None
     if cover is None:  # a picture the first pages call a cover (web exports put the cover art in the first chapter);
         named = [c for doc in spine[:3] for c in page_images(doc, labelled=True)]  # of several, the most portrait
@@ -534,7 +544,11 @@ def read_epub(path):
     toc = _epub_toc(z, opf, items, names, href)
     entries = []
     for title, h, frag in toc:
-        pos = at.get((h, frag), at.get((h, None)))
+        pos = at.get((h, frag)) if frag else at.get((h, None))
+        if pos is None and frag:
+            if any(d == h and f is not None for d, f in at):
+                continue  # anchor lived in a skipped block (e.g. removed boilerplate footer)
+            pos = at.get((h, None))
         if pos is not None and title:
             entries.append((pos, title, h))
     entries.sort(key=lambda e: e[0])  # reading order, not the order of the table of contents file
@@ -571,7 +585,8 @@ def read_epub(path):
 def _chapter(title, body, doc_kind):
     kinds = [doc_kind.get(s[0], "body") for s in body]
     kind = "body" if "body" in kinds else (kinds[0] if kinds else "body")
-    if NOT_READ_TITLE.match(title):
+    leaf = title.rsplit(" · ", 1)[-1]
+    if NOT_READ_TITLE.match(title) or NOT_READ_TITLE.match(leaf):
         kind = "front"
     return {"title": tidy(title), "text": "\n".join(s[1] for s in body), "kind": kind}
 
