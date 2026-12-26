@@ -123,3 +123,39 @@ class NarrationNameTest(unittest.TestCase):
         with mock.patch.object(script.llm, "ask", lambda *a, **k: answer):
             labels = script.label_segments(segs, True, ["华大妈"], "")
         self.assertEqual(labels, [("OTHER", "neutral"), ("华大妈", "angry"), ("OTHER", "neutral"), ("康大叔", "happy")])
+
+
+class SegmentParsingTest(unittest.TestCase):
+    def test_british_single_quoted_dialogue_respects_apostrophes(self):
+        text = ("'Now my dears,' said old Mrs. Rabbit, 'don't go into Mr. McGregor's garden!' "
+                "The boys' mother called out, 'Stop thief!' Presently Peter sneezed—'Kertyschoo!'")
+        segs, has_q = script.segments(text)
+        self.assertTrue(has_q)
+        quotes = [s for k, s in segs if k == "quote"]
+        self.assertEqual(quotes, ["Now my dears,", "don't go into Mr. McGregor's garden!", "Stop thief!", "Kertyschoo!"])
+
+    def test_double_quotes_do_not_split_nested_single_quotes(self):
+        text = 'She asked, "Did you hear him say \'hello,\' just now?"'
+        segs, has_q = script.segments(text)
+        self.assertTrue(has_q)
+        self.assertEqual([s for k, s in segs if k == "quote"], ["Did you hear him say 'hello,' just now?"])
+
+    def test_parenthetical_dialogue_is_extracted_but_notes_stay_narration(self):
+        text = 'He lived under the name of Sanders. ("What does \'under the name\' mean?" asked Christopher Robin.)'
+        segs, has_q = script.segments(text)
+        self.assertTrue(has_q)
+        self.assertIn(("quote", "What does 'under the name' mean?"), segs)
+
+        note_text = '他说：“挖着那行子了！”（地方土语：“行”读 hang 音）'
+        note_segs, _ = script.segments(note_text)
+        self.assertEqual([s for k, s in note_segs if k == "quote"], ["挖着那行子了！"])
+
+    def test_long_english_sentences_split_and_trim_leading_punctuation(self):
+        text = (
+            'So she tasted it; and after a while, finding that nothing more happened, she decided on going into the garden at once, '
+            'but alas when she got to the door she found she had forgotten the little golden key, and when she went back to the table '
+            'she found she could not reach it; so she sat down and cried. "Look!" , holding her hand up, she waited.'
+        )
+        segs, _ = script.segments(text)
+        self.assertTrue(all(len(s) <= script.MAX_LINE[True] for _, s in segs), segs)
+        self.assertFalse(any(k == "narr" and s[:1] in ",;:" for k, s in segs), segs)

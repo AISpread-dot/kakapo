@@ -120,6 +120,46 @@ def speech_parts(q):
     return out or [("quote", q)]
 
 
+DOUBLE_QUOTE_RE = re.compile(r"[“「\"](.+?)[”」\"]")
+# British single-quoted dialogue (used only when a text has no double-quoted dialogue);
+# skips internal apostrophes/contractions (don't, McGregor's) and plural possessives (boys').
+SINGLE_QUOTE_RE = re.compile(
+    r"(?<![A-Za-z0-9])['‘]((?![‘'])(?:[A-Za-z0-9][’'][A-Za-z0-9]|[^'’]){2,}?[.!?,;…]+)['’](?![A-Za-z0-9])"
+)
+
+
+def _has_dialogue(span):
+    """True when a parenthetical aside itself holds spoken dialogue rather than a brief note or term."""
+    quotes = DOUBLE_QUOTE_RE.findall(span)
+    return len(quotes) >= 2 or any(re.search(r"[.!?。！？…]$", q.strip()) for q in quotes)
+
+
+def _split_long(piece, limit):
+    """Break an oversized spaced-language sentence at clause boundaries so lines stay near `limit`."""
+    if len(piece) <= limit:
+        return [piece]
+    out, rest = [], piece
+    while len(rest) > limit:
+        window = rest[:limit + 1]
+        cut = None
+        for sep in (r"[;:]\s+", r"\s*(?:—|--)\s*", r",\s+", r"\s+"):
+            hits = [m.end() for m in re.finditer(sep, window) if m.end() >= max(40, limit // 3)]
+            if hits:
+                cut = hits[-1]
+                break
+        if cut is None:
+            break
+        head = rest[:cut].strip()
+        tail = rest[cut:].strip()
+        if not head or not tail:
+            break
+        out.append(head)
+        rest = tail
+    if rest:
+        out.append(rest)
+    return out
+
+
 def segments(text):
     """Split into narration and quoted dialogue segments; without quotes, into sentences. Works for Chinese-style text
     (no spaces: all whitespace is dropped) and for text written with spaces (whitespace kept, sentences end at . ! ?)."""
@@ -129,11 +169,12 @@ def segments(text):
     # (with spaces: a term never starts or ends with a space, which the words between two straight-quoted speeches do)
     term = r"[“\"]((?! )[^“”\".!?,;:…]{1,24}(?<! ))[”\"]" if en else r"[“\"]([^“”\"。！？!?，,]{1,8})[”\"]"
     text = re.sub(term, lambda m: f"‘{m.group(1)}’" if not en or len(m.group(1).split()) <= 2 else m.group(0), text)
+    asides = [(a, b) for a, b in pairs(text).items() if text[a] in "（(" and not _has_dialogue(text[a + 1:b])]
+    matches = [m for m in DOUBLE_QUOTE_RE.finditer(text) if not any(a < m.start() < b for a, b in asides)]
+    if not matches and en:
+        matches = [m for m in SINGLE_QUOTE_RE.finditer(text) if not any(a < m.start() < b for a, b in asides)]
     parts, pos = [], 0
-    asides = [(a, b) for a, b in pairs(text).items() if text[a] in "（("]  # quote marks in an aside are the narration's, not a speech
-    for m in re.finditer(r"[“「\"](.+?)[”」\"]", text):
-        if any(a < m.start() < b for a, b in asides):
-            continue
+    for m in matches:
         if m.start() > pos:
             parts.append(("narr", text[pos:m.start()]))
         parts += speech_parts(m.group(1))
@@ -142,13 +183,17 @@ def segments(text):
         parts.append(("narr", text[pos:]))
     out, glue = [], " " if en else ""
     for kind, s in parts:  # keep segments short enough for one line each
+        cleaned = s.strip()
+        if en and kind == "narr":
+            cleaned = cleaned.lstrip(",;: ")
         first = len(out)  # short sentences are joined within one speech or one stretch of narration, never across two speeches
-        for piece in sentences(s.strip(), en):
-            if piece.strip("，,、 "):
-                if len(out) > first and len(out[-1][1]) + len(piece) <= MAX_LINE[en]:
-                    out[-1] = (kind, out[-1][1] + glue + piece)
-                else:
-                    out.append((kind, piece))
+        for raw_piece in sentences(cleaned, en):
+            for piece in (_split_long(raw_piece, MAX_LINE[True]) if en else [raw_piece]):
+                if piece.strip("，,、;: "):
+                    if len(out) > first and len(out[-1][1]) + len(piece) <= MAX_LINE[en]:
+                        out[-1] = (kind, out[-1][1] + glue + piece)
+                    else:
+                        out.append((kind, piece))
     return out, any(k == "quote" for k, _ in out)
 
 
