@@ -121,7 +121,8 @@ def build_cues(lines: list[dict], total_duration: float, offset_s: float = 0.0, 
     for i, item in enumerate(valid):
         start = max(0.0, float(item.get("start") or 0.0))
         if i + 1 < len(valid):
-            end = max(start + min_cue_s, float(valid[i + 1].get("start") or (start + min_cue_s)))
+            next_start = float(valid[i + 1].get("start") or 0.0)
+            end = next_start if next_start > start else start + min_cue_s
             if total_duration > 0:
                 end = min(end, total_duration)
         else:
@@ -309,20 +310,25 @@ def build_video_command(image: Path, audio: Path, out_mp4: Path, *, width: int =
 
 
 def concat_audio(audio_files: list[Path], out_wav: Path, ffmpeg: str = "ffmpeg") -> Path:
+    """Normalize every chapter to 44.1 kHz stereo PCM WAV before concatenating (Kakapo chapters can mix mono and stereo)."""
     if len(audio_files) == 1:
         subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(audio_files[0]),
                         "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)], check=True)
         return out_wav
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as lst:
-        for f in audio_files:
+    norm_files: list[Path] = []
+    work_dir = out_wav.parent
+    for idx, src in enumerate(audio_files):
+        wav = work_dir / f"part_{idx:04d}.wav"
+        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+                        "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(wav)], check=True)
+        norm_files.append(wav)
+    list_path = work_dir / "concat.txt"
+    with list_path.open("w", encoding="utf-8") as lst:
+        for f in norm_files:
             escaped = str(f.resolve()).replace("'", "'\\''")
             lst.write(f"file '{escaped}'\n")
-        list_path = Path(lst.name)
-    try:
-        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-                        "-i", str(list_path), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)], check=True)
-    finally:
-        list_path.unlink(missing_ok=True)
+    subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+                    "-i", str(list_path), "-c", "copy", str(out_wav)], check=True)
     return out_wav
 
 
@@ -357,6 +363,8 @@ def export_youtube(
     """Create the YouTube publishing package in ``out_dir`` and return written file paths."""
     if not chapters:
         raise ExportError("At least one audio chapter is required.")
+    if make_video and (width <= 0 or height <= 0 or width % 2 or height % 2 or fps <= 0):
+        raise ExportError("Video width and height must be positive even numbers, and fps must be positive.")
     out_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(title)
     cues: list[tuple[float, float, str]] = []
@@ -395,9 +403,13 @@ def export_youtube(
         written["thumbnail"] = str(thumb_path)
 
         mp4_path = out_dir / f"{slug}.mp4"
-        with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             joined = concat_audio(audio_files, Path(tmp) / "audio.wav", ffmpeg=ffmpeg)
-            sub_for_burn = srt_path if burn_subs and cues else None
+            sub_for_burn = None
+            if burn_subs and cues:
+                # Copy into a clean temp directory so apostrophes/colons/brackets in out_dir never break libass filter parsing.
+                sub_for_burn = Path(tmp) / "subs.srt"
+                shutil.copyfile(srt_path, sub_for_burn)
             cmd = build_video_command(Path(image), joined, mp4_path, width=width, height=height, fps=fps,
                                       zoom=zoom, srt_path=sub_for_burn, ffmpeg=ffmpeg)
             subprocess.run(cmd, check=True)

@@ -161,6 +161,45 @@ class BookExportTest(unittest.TestCase):
         self.assertGreater(dur, 1.5)
         self.assertLess(dur, 3.0)
 
+    def test_short_consecutive_cues_do_not_overlap(self):
+        lines = [
+            {"start": 0.0, "voice": "NARRATOR", "text": "Oh!"},
+            {"start": 0.4, "voice": "NARRATOR", "text": "Look!"},
+        ]
+        cues = yt.build_cues(lines, total_duration=2.0)
+        self.assertEqual(cues, [(0.0, 0.4, "Oh!"), (0.4, 2.0, "Look!")])
+
+    def test_odd_video_dimensions_rejected(self):
+        with self.assertRaisesRegex(yt.ExportError, "even"):
+            yt.export_youtube(
+                title="Odd", chapters=[{"n": 1, "title": "Ch", "audio": self.d / "a.mp3", "duration": 1.0}],
+                image=self.d / "c.png", out_dir=self.d / "out", width=641, height=360, make_video=True,
+            )
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
+    def test_mixed_mono_stereo_concat_and_special_out_dir_path(self):
+        mono = self.d / "ch1_mono.mp3"
+        stereo = self.d / "ch2_stereo.mp3"
+        cover = self.d / "cover.png"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                        "-i", "sine=frequency=440:duration=1", "-ar", "22050", "-ac", "1", str(mono)], check=True)
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                        "-i", "sine=frequency=660:duration=1", "-ar", "48000", "-ac", "2", str(stereo)], check=True)
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                        "-i", "color=c=navy:s=600x900:d=1", "-frames:v", "1", str(cover)], check=True)
+        out = self.d / "Alice's Story [Ch 1]"
+        written = yt.export_youtube(
+            title="Alice's Story",
+            chapters=[
+                {"n": 1, "title": "Ch 1", "audio": mono, "lines": [{"start": 0.0, "voice": "NARRATOR", "text": "Down."}]},
+                {"n": 2, "title": "Ch 2", "audio": stereo, "lines": [{"start": 0.0, "voice": "NARRATOR", "text": "Up."}]},
+            ],
+            image=cover, out_dir=out, width=640, height=360, fps=24, zoom=False, burn_subs=True, make_video=True,
+        )
+        dur = yt.probe_duration(written["video"])
+        self.assertGreater(dur, 1.8)
+        self.assertLess(dur, 2.5)
+
 
 if __name__ == "__main__":
     unittest.main()

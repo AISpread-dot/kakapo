@@ -151,12 +151,12 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 ### PR #4 — Standalone YouTube publishing exporter
 
 - **Branch:** `feat/youtube-export` → `children-books`
-- **Status:** Open (pending review/merge)
+- **Status:** Merged into `children-books`
 
 #### `src/kakapo/youtube_export.py` (new)
 
 - **FC-012 — Standalone YouTube upload package exporter** *(Fork-only)*
-  - **What changed:** Added `python -m kakapo.youtube_export` (stdlib + `ffmpeg`/`ffprobe`, zero edits to upstream files). Outputs `<slug>.mp4` (H.264 `yuv420p`, AAC `192k` `44.1 kHz` stereo, blurred 16:9 backdrop with centered cover art, optional `--no-zoom` / `--burn-subs`), `<slug>_thumb.jpg` (`1280×720`), `<slug>.srt`, `<slug>.vtt`, `<slug>.chapters.txt`, and `<slug>.description.txt` (with detected AI-disclosure note and COPPA/YouTube checklist).
+  - **What changed:** Added `python -m kakapo.youtube_export` (stdlib + `ffmpeg`/`ffprobe`, zero edits to upstream files). Outputs `<slug>.mp4` (H.264 `yuv420p`, AAC `192k` `44.1 kHz` stereo, blurred 16:9 backdrop with centered cover art, optional `--no-zoom` / `--burn-subs`, uniform WAV normalization before concat, safe temp SRT staging, even-dimension validation), `<slug>_thumb.jpg` (`1280×720`), `<slug>.srt`, `<slug>.vtt`, `<slug>.chapters.txt`, and `<slug>.description.txt` (with detected AI-disclosure note and COPPA/YouTube checklist).
   - **Conflict resolution:** None (fork-only new file).
 
 #### Tests Added
