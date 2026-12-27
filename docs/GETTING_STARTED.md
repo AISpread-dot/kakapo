@@ -133,6 +133,14 @@ Models are downloaded separately inside Kakapo (**Models → Add model**) and ca
 
 From inside the `kakapo` folder:
 
+**Native Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/windows/start_native.ps1
+# Press Ctrl+C in the PowerShell window to stop.
+# Custom port: pass -Port 8771 (or set KAKAPO_PORT=8771 in .env).
+```
+
+**Linux / WSL2 / macOS (Bash):**
 ```bash
 bash scripts/launch.sh start      # Start in background and open browser
 bash scripts/launch.sh status     # Check server status and loaded models
@@ -143,12 +151,8 @@ bash scripts/launch.sh stop       # Stop the server cleanly
 
 Open **[http://localhost:8770](http://localhost:8770)** in your browser.
 
-- **Port already in use?** Pick another port before starting:
-  ```bash
-  export KAKAPO_PORT=8771
-  bash scripts/launch.sh start
-  ```
-- **Prefer live logs in your terminal?** Run `.venv/bin/kakapo studio`.
+- **Port already in use?** Pass `-Port 8771` on Windows, or set `export KAKAPO_PORT=8771` on Linux/WSL2/macOS before starting.
+- **Prefer live logs in your terminal on Linux/WSL2/macOS?** Run `.venv/bin/kakapo studio`.
 
 ---
 
@@ -290,6 +294,14 @@ Back up these folders (a `git clone` alone does **not** include your work or mod
 
 ## 9. Updating Your Install
 
+**Native Windows (PowerShell):**
+```powershell
+cd kakapo
+git pull origin children-books
+powershell -ExecutionPolicy Bypass -File scripts/windows/start_native.ps1 -Setup
+```
+
+**Linux / WSL2 / macOS (Bash):**
 ```bash
 cd kakapo
 git pull origin children-books
