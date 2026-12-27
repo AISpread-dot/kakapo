@@ -54,7 +54,8 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 | FC-009 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/services/steps.py`, `.env.example` | General | Low | Reads `KAKAPO_STEP_<STEP>` env overrides before `studio/custom/settings.json` |
 | FC-010 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/speech_models.py` | General | Low–Medium | Adds `line_language`, `word_error_rate`, `extra_words_heard`, `check_line`, `Scorer.supports`, and `lang` arg on `Scorer.transcribe` |
 | FC-011 | [PR #2](https://github.com/AISpread-dot/kakapo/pull/2) (`db5ee2d`) | `src/kakapo/studio/book_workflow.py` | General | Low | Delegates `BookWorkflow.check` to `speech_models.check_line` instead of skipping non-Han text |
-| FC-012 | PR #4 (`feat/youtube-export`) | `src/kakapo/youtube_export.py` (new) | Fork-only | None | Standalone YouTube MP4/thumbnail/SRT/VTT/chapters/description exporter (zero upstream edits) |
+| FC-012 | [PR #4](https://github.com/AISpread-dot/kakapo/pull/4) (`304a7a8`) | `src/kakapo/youtube_export.py` (new) | Fork-only | None | Standalone YouTube MP4/thumbnail/SRT/VTT/chapters/description exporter (zero upstream edits) |
+| FC-013 | PR #5 (`feat/windows-native-launcher`) | `scripts/windows/start_native.ps1` (new), `docs/GETTING_STARTED.md` | Fork-only | None | Native Windows PowerShell launcher wrapping `native_editor.py` (no WSL2 required) |
 
 ---
 
@@ -162,6 +163,19 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 #### Tests Added
 
 - `tests/test_youtube_export.py` (`FormattingTest`, `BookExportTest`, including end-to-end FFmpeg render test with zoom + burned captions)
+
+---
+
+### PR #5 — Native Windows PowerShell launcher
+
+- **Branch:** `feat/windows-native-launcher` → `children-books`
+- **Status:** Open (pending review/merge)
+
+#### `scripts/windows/start_native.ps1` (new) & `docs/GETTING_STARTED.md`
+
+- **FC-013 — Native Windows launcher (no WSL2)** *(Fork-only)*
+  - **What changed:** Added `scripts/windows/start_native.ps1` wrapping `scripts/windows/native_editor.py` (`setup`/`smoke`), setting `PYTHONUTF8=1`, loading `.env` defaults without overriding existing env vars, checking optional tools (`ffmpeg`, `ffprobe`, `pdftotext`) with `winget` hints, and launching `python.exe -X utf8 -m kakapo studio`. Updated `docs/GETTING_STARTED.md` to put Native Windows first (keeping WSL2 as an optional fallback for `indexteam.indextts2`).
+  - **Conflict resolution:** None for `start_native.ps1` or `docs/GETTING_STARTED.md` (fork-only files).
 
 ---
 
