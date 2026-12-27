@@ -218,6 +218,21 @@ Want to see how the workspace feels first? Open the included sample project [`do
 2. Download all chapters together as a `.zip` from **Exports**.
 3. Save a portable backup of your project via **⋯ → Save Project File** (`.vsproj`).
 
+### Step 8 (Optional): Package for YouTube
+Once chapters are exported, generate a complete YouTube upload bundle (`.mp4` video, `1280×720` thumbnail, `.srt`/`.vtt` captions, copy-paste chapter timestamps, and an editable description draft with AI-disclosure and COPPA checklist reminders):
+
+```bash
+# Full book (all exported chapters stitched together)
+.venv/bin/python -m kakapo.youtube_export --book studio/books/<id> --out deliverables/youtube
+
+# Single chapter with burned-in read-along captions
+.venv/bin/python -m kakapo.youtube_export --book studio/books/<id> --chapter 1 --burn-subs --out deliverables/youtube
+
+# Subtitles, timestamps, and description only (no video render)
+.venv/bin/python -m kakapo.youtube_export --book studio/books/<id> --no-video --out deliverables/youtube
+```
+*(Works with standalone files too via `--audio story.mp3 --image cover.jpg --title "My Story" --out out/`.)*
+
 ---
 
 ## 7. Quick Reference: Keyboard Shortcuts

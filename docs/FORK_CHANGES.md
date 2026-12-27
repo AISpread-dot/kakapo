@@ -53,7 +53,8 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 | FC-008 | [PR #1](https://github.com/AISpread-dot/kakapo/pull/1) (`777ffd2`) | `src/kakapo/script.py` | General | Low | Trims stray leading `,;: ` from narration segments after quote splits |
 | FC-009 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/services/steps.py`, `.env.example` | General | Low | Reads `KAKAPO_STEP_<STEP>` env overrides before `studio/custom/settings.json` |
 | FC-010 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/speech_models.py` | General | Low–Medium | Adds `line_language`, `word_error_rate`, `extra_words_heard`, `check_line`, `Scorer.supports`, and `lang` arg on `Scorer.transcribe` |
-| FC-011 | PR #2 (`feat/generic-line-qc`) | `src/kakapo/studio/book_workflow.py` | General | Low | Delegates `BookWorkflow.check` to `speech_models.check_line` instead of skipping non-Han text |
+| FC-011 | [PR #2](https://github.com/AISpread-dot/kakapo/pull/2) (`db5ee2d`) | `src/kakapo/studio/book_workflow.py` | General | Low | Delegates `BookWorkflow.check` to `speech_models.check_line` instead of skipping non-Han text |
+| FC-012 | PR #4 (`feat/youtube-export`) | `src/kakapo/youtube_export.py` (new) | Fork-only | None | Standalone YouTube MP4/thumbnail/SRT/VTT/chapters/description exporter (zero upstream edits) |
 
 ---
 
@@ -117,7 +118,8 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 ### PR #2 — Generic config-driven multilingual line QC
 
 - **Branch:** `feat/generic-line-qc` → `children-books`
-- **Status:** Open (pending review/merge)
+- **Commit:** `db5ee2d` (merged as `1e04b46`)
+- **Status:** Merged into `children-books`
 
 #### `src/kakapo/services/steps.py` & `.env.example`
 
@@ -143,6 +145,23 @@ If upstream fixes any item listed below, **prefer upstream's implementation**, r
 #### Tests Added
 
 - `tests/test_generic_line_qc.py` (`StepEnvOverrideTest`, `GenericLineMetricsTest`, `ScorerLanguageSupportTest`, `CheckLineTest`)
+
+---
+
+### PR #4 — Standalone YouTube publishing exporter
+
+- **Branch:** `feat/youtube-export` → `children-books`
+- **Status:** Merged into `children-books`
+
+#### `src/kakapo/youtube_export.py` (new)
+
+- **FC-012 — Standalone YouTube upload package exporter** *(Fork-only)*
+  - **What changed:** Added `python -m kakapo.youtube_export` (stdlib + `ffmpeg`/`ffprobe`, zero edits to upstream files). Outputs `<slug>.mp4` (H.264 `yuv420p`, AAC `192k` `44.1 kHz` stereo, blurred 16:9 backdrop with centered cover art, optional `--no-zoom` / `--burn-subs`, uniform WAV normalization before concat, safe temp SRT staging, even-dimension validation), `<slug>_thumb.jpg` (`1280×720`), `<slug>.srt`, `<slug>.vtt`, `<slug>.chapters.txt`, and `<slug>.description.txt` (with detected AI-disclosure note and COPPA/YouTube checklist).
+  - **Conflict resolution:** None (fork-only new file).
+
+#### Tests Added
+
+- `tests/test_youtube_export.py` (`FormattingTest`, `BookExportTest`, including end-to-end FFmpeg render test with zoom + burned captions)
 
 ---
 
