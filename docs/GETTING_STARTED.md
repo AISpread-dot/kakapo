@@ -10,23 +10,44 @@ This guide walks first-time users through installing the **`children-books`** br
 
 | Platform | What you need |
 | --- | --- |
-| **Windows (NVIDIA GPU — Recommended)** | Windows 10/11 + **WSL2** (Ubuntu) + NVIDIA driver **580 or newer** installed on Windows |
+| **Windows (Native — Recommended)** | Windows 10/11 x64 + **`uv`** + NVIDIA driver **580 or newer** (no WSL2 needed!) |
+| **Windows (WSL2 — Optional fallback)** | Only needed if you specifically want Linux-only `indexteam.indextts2` or the assistant code sandbox |
 | **Linux (NVIDIA GPU)** | x86-64 Ubuntu/Debian or Fedora + NVIDIA driver **580 or newer** |
 | **macOS** | Apple silicon (M1 or later). Intel Macs are not supported. |
 
-**Extra system tools (for audiobooks):**
-- **`ffmpeg` & `ffprobe`** — required for audiobook ingestion and audio joining/export.
-- **`poppler-utils` (`pdftotext` / `pdftoppm`)** — required if you want to import **PDF** books (EPUBs do not need it).
+**Extra system tools (for audiobooks & YouTube):**
+- **`ffmpeg` & `ffprobe`** — required for audiobook joining/export and [`youtube_export.py`](../src/kakapo/youtube_export.py) burned-in captions (`winget install Gyan.FFmpeg` on Windows).
+- **`poppler` (`pdftotext` / `pdftoppm`)** — required if you want to import **PDF** books (`winget install oschwartz10612.Poppler` on Windows). EPUBs do **not** need Poppler.
 - **Disk space:** Base install downloads about **2 GB on Mac** or **6 GB on Linux/WSL2**, plus space for whichever AI models you download (plan for **20–40 GB free**).
 
 > **Using an NVIDIA RTX 5070 Ti (16 GB VRAM) + 32 GB RAM?**
-> That's a great setup for local children's audiobooks — just run inside **Linux or WSL2** (smoother support for expressive models and structured decoding) and stick to models that fit comfortably in 16 GB VRAM (see [Section 3](#3-recommended-models-for-your-hardware)).
+> Start **natively on Windows** (Option A below). Native Windows x64 already ships CUDA wheels for `VoxCPM2`, `Kokoro 82M`, `Director 2B`/`0.8B`, `Qwen3-ASR`, `faster-whisper`, `dots.tts-edit`, `ACE-Step 1.5`, and `Stable Audio 3 SFX` (and `xgrammar` works on Windows without Triton). Keep `KAKAPO_PREVIEW_BUILDS` unset so those Windows CUDA builds stay visible.
 
 ---
 
 ## 2. Installation
 
-### Option A: Windows (WSL2 + Ubuntu)
+### Option A: Native Windows (PowerShell — Recommended, No WSL2)
+
+1. **Install the latest NVIDIA driver on Windows** (version 580+).
+2. Open **PowerShell** and install `uv`, FFmpeg, and (if importing PDFs) Poppler:
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   winget install Gyan.FFmpeg
+   winget install oschwartz10612.Poppler   # optional; only needed for PDF books
+   ```
+   *(Restart PowerShell afterward so the new tools are on `PATH`.)*
+3. Clone the **`children-books`** branch and start Kakapo with the native launcher:
+   ```powershell
+   git clone -b children-books https://github.com/AISpread-dot/kakapo.git
+   cd kakapo
+   powershell -ExecutionPolicy Bypass -File scripts/windows/start_native.ps1
+   ```
+   - On first run, the launcher sets up the isolated native Python 3.13 environment in `%LOCALAPPDATA%\Kakapo-Native-Preview`, creates a workspace in `%LOCALAPPDATA%\Kakapo-Workspace`, loads any `.env` settings, starts Studio on **[http://localhost:8770](http://localhost:8770)**, and opens your browser.
+   - Useful flags: `-Setup -Smoke` (re-sync & run smoke check), `-Port 8771`, `-JudgePlugin qwen.qwen3-asr`, `-Workspace D:\KakapoWork`, `-NoBrowser`, `-DryRun`.
+   - Prefer a standalone desktop window? Install the upstream `Windows-x64-Desktop-Experimental.exe` from Releases, pick **Custom installation**, and point it at `%LOCALAPPDATA%\Kakapo-Native-Preview`.
+
+### Option B: Windows via WSL2 + Ubuntu *(Optional — only for `indexteam.indextts2`)*
 
 1. **Install the latest NVIDIA driver on Windows** (version 580+). Do **not** install a separate Linux NVIDIA driver inside WSL2.
 2. Open **PowerShell** as Administrator and install Ubuntu on WSL2 (if you don't already have it):
@@ -45,7 +66,7 @@ This guide walks first-time users through installing the **`children-books`** br
    KAKAPO_APP=none bash scripts/install.sh
    ```
 
-### Option B: Linux (Ubuntu/Debian or Fedora)
+### Option C: Linux (Ubuntu/Debian or Fedora)
 
 1. Install prerequisites:
    ```bash
@@ -63,7 +84,7 @@ This guide walks first-time users through installing the **`children-books`** br
    KAKAPO_APP=none bash scripts/install.sh
    ```
 
-### Option C: macOS (Apple Silicon)
+### Option D: macOS (Apple Silicon)
 
 ```bash
 git clone -b children-books https://github.com/AISpread-dot/kakapo.git
@@ -112,6 +133,14 @@ Models are downloaded separately inside Kakapo (**Models → Add model**) and ca
 
 From inside the `kakapo` folder:
 
+**Native Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/windows/start_native.ps1
+# Press Ctrl+C in the PowerShell window to stop.
+# Custom port: pass -Port 8771 (or set KAKAPO_PORT=8771 in .env).
+```
+
+**Linux / WSL2 / macOS (Bash):**
 ```bash
 bash scripts/launch.sh start      # Start in background and open browser
 bash scripts/launch.sh status     # Check server status and loaded models
@@ -122,12 +151,8 @@ bash scripts/launch.sh stop       # Stop the server cleanly
 
 Open **[http://localhost:8770](http://localhost:8770)** in your browser.
 
-- **Port already in use?** Pick another port before starting:
-  ```bash
-  export KAKAPO_PORT=8771
-  bash scripts/launch.sh start
-  ```
-- **Prefer live logs in your terminal?** Run `.venv/bin/kakapo studio`.
+- **Port already in use?** Pass `-Port 8771` on Windows, or set `export KAKAPO_PORT=8771` on Linux/WSL2/macOS before starting.
+- **Prefer live logs in your terminal on Linux/WSL2/macOS?** Run `.venv/bin/kakapo studio`.
 
 ---
 
@@ -164,11 +189,11 @@ KAKAPO_MODELS=/path/to/models-folder
 # Disable automatic line proofreading if you want faster drafts
 KAKAPO_CHECK_LINES=0
 
-# Select the line-checking (judge) plugin before launch (available once PR #2 is merged)
+# Select the line-checking (judge) plugin before launch
 KAKAPO_STEP_JUDGE=qwen.qwen3-asr
 ```
 
-> **Note:** On `children-books` without [PR #2](https://github.com/AISpread-dot/kakapo/pull/2), automatic line checking skips English lines and checks Mandarin only. Once PR #2 is merged, setting `judge` to a multilingual or English `transcribe/1` plugin (via `settings.json` or `KAKAPO_STEP_JUDGE`) enables automatic English word-error-rate checking.
+> **Note:** Setting `judge` to a multilingual or English `transcribe/1` plugin (via `studio/custom/settings.json` or `KAKAPO_STEP_JUDGE`) enables automatic English word-error-rate checking on generated lines.
 
 ---
 
@@ -269,6 +294,14 @@ Back up these folders (a `git clone` alone does **not** include your work or mod
 
 ## 9. Updating Your Install
 
+**Native Windows (PowerShell):**
+```powershell
+cd kakapo
+git pull origin children-books
+powershell -ExecutionPolicy Bypass -File scripts/windows/start_native.ps1 -Setup
+```
+
+**Linux / WSL2 / macOS (Bash):**
 ```bash
 cd kakapo
 git pull origin children-books
